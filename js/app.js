@@ -37,8 +37,7 @@ function openSheet(title, html, onClick) {
   $('sheet-body').innerHTML = html;
   sheetHandler = onClick;
   $('sheet').hidden = false;
-  const f = $('sheet-body').querySelector('input,button');
-  if (f) f.focus();
+  $('sheet').firstElementChild.focus({ preventScroll: true });
 }
 function closeSheet() { $('sheet').hidden = true; sheetHandler = null; }
 $('sheet').addEventListener('click', e => {
@@ -118,8 +117,8 @@ function drillView(id) {
   const fav = () => store.favs.includes(id);
   view.innerHTML = `
     <div class="top"><a class="back" href="#kategorie/${d.c}">${CAT[d.c]}</a><button class="icon star" id="fav" type="button" aria-label="Favorit" aria-pressed="${fav()}">${fav() ? ICON.star : ICON.starO}</button></div>
-    <h1>${esc(d.n)}</h1>
-    <div class="meta" style="margin-top:6px">${lvl(d.l)}<span class="cat">${CAT[d.c]}</span><span>${[...d.t].map(t => TG[t]).join(' · ')}</span><span class="min" style="margin-left:auto">${estimate(d)}′</span></div>
+    <div class="titlerow"><h1>${esc(d.n)}</h1><span class="min">${estimate(d)}′</span></div>
+    <div class="meta">${lvl(d.l)}<span class="cat">${CAT[d.c]}</span><span>${[...d.t].map(t => TG[t]).join(' · ')}</span></div>
     ${diagram(d)}
     <div class="card"><div class="note" style="margin:0">Ablauf im Training</div><div class="dose">${doseLabel(parseDose(d))}</div><p class="note" style="margin:4px 0 0">${esc(d.dose)} · ${d.q ? 'laut Quelle' : 'Vorschlag'}</p></div>
     <div class="btns"><button class="btn mint" id="go" type="button">Jetzt üben</button><button class="btn ghost" id="add" type="button">Zu Plan hinzufügen</button></div>
@@ -146,7 +145,7 @@ function drillView(id) {
 
 // ---------- Pläne ----------
 function plansView() {
-  const histRows = store.history.slice(0, 12).map(h => `<li><span>${new Date(h.at).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })} · ${esc(h.name)}</span><b>${h.mins} min</b></li>`).join('');
+  const histRows = store.history.slice(0, 12).map(h => `<li><span><span class="hn">${esc(h.name)}</span><span class="note">${new Date(h.at).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</span></span><b>${h.mins} min</b></li>`).join('');
   view.innerHTML = `
     <div class="top"><h1>Pläne</h1></div>
     <div class="card">
@@ -289,7 +288,7 @@ function trainingView() {
   unmountDiagrams(view);
   const ses = store.session;
   if (!ses) {
-    view.innerHTML = `<div class="top"><h1>Training</h1></div><div class="empty"><p>Gerade läuft kein Training.</p><p>Starte einen Plan oder übe eine einzelne Übung.</p><div class="btns"><a class="btn mint" href="#plaene">Zu den Plänen</a><a class="btn ghost" href="#uebungen">Zu den Übungen</a></div></div>`;
+    view.innerHTML = `<div class="top"><h1>Training</h1></div><div class="empty"><p class="et">Gerade läuft kein Training.</p><p>Starte einen Plan oder übe eine einzelne Übung.</p><div class="btns"><a class="btn mint" href="#plaene">Zu den Plänen</a><a class="btn ghost" href="#uebungen">Zu den Übungen</a></div></div>`;
     return;
   }
   if (ses.finished) return summaryView(ses);
@@ -336,7 +335,7 @@ function trainingView() {
     br.style.width = `${(1 - rem / (ph.dur * 1000)) * 100}%`;
     const nxt = ph.kind === 'rest' ? `Gleich: Satz ${ph.set + 1}` : (S.phaseCount(ses, byId) > ses.pi + 1 ? 'Danach Pause' : ses.di + 1 < ses.items.length ? `Danach: ${byId(ses.items[ses.di + 1].id).n}` : 'Letzter Abschnitt');
     sub.textContent = nxt;
-    main.textContent = ses.running ? 'Pause' : 'Weiter';
+    main.textContent = ses.running ? 'Anhalten' : 'Weiter';
     const sec = Math.ceil(rem / 1000);
     if (ses.running && sec !== lastSec && sec <= 3 && sec > 0) beep(660, 90);
     lastSec = sec;
@@ -398,7 +397,7 @@ function summaryView(ses) {
   const mins = Math.max(1, Math.round(ses.workedMs / 60000));
   view.innerHTML = `
     <div class="top"><h1>Geschafft!</h1></div>
-    <div class="card" style="text-align:center"><div class="done-big">${mins} min</div><p class="note">aktive Trainingszeit · ${ses.di + 1} von ${ses.items.length} Übungen · „${esc(ses.name)}“</p></div>
+    <div class="card summary"><div class="done-big">${mins} min</div><p class="note">aktive Trainingszeit</p><p class="sname">${esc(ses.name)}</p><p class="note">${ses.di + 1} von ${ses.items.length} Übungen</p></div>
     <div class="btns"><button class="btn mint" id="fin" type="button">Fertig</button>${ses.pid && getPlan(ses.pid) ? `<button class="btn ghost" id="again" type="button">Plan nochmal</button>` : ''}</div>`;
   $('fin').addEventListener('click', () => { store.session = null; save(); location.hash = '#plaene'; });
   const ag = $('again');
