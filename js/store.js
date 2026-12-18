@@ -3,13 +3,14 @@ import { D } from './data.js';
 import { estimate } from './dose.js';
 
 const KEY = 'tt-trainer-v1';
-const blank = () => ({ favs: [], plans: [], history: [], session: null, goals: ['bw', 'kn'], mins: 45 });
+const blank = () => ({ favs: [], plans: [], history: [], session: null, goals: [], mins: 45 });
 
 export const byId = id => D.find(d => d.id === id);
 
 export const store = (() => {
   let s;
   try { s = { ...blank(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { s = blank(); }
+  s.goals = []; // Ziele beim Öffnen der App nie vorauswählen
   return s;
 })();
 

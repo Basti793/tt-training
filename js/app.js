@@ -183,7 +183,8 @@ function plansView() {
     $('mins').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b));
   });
   $('gen').addEventListener('click', () => {
-    const goals = store.goals.length ? store.goals : ['vh', 'rh', 'bw'];
+    if (!store.goals.length) return toast('Wähle zuerst mindestens ein Ziel');
+    const goals = store.goals;
     const p = newPlan(`${goals.map(g => CAT[g]).join(' + ')} · ${store.mins} min`, generate(goals, store.mins));
     location.hash = '#plan/' + p.id;
   });
