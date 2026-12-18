@@ -8,6 +8,7 @@ const $ = id => document.getElementById(id);
 const view = $('view');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const lvl = l => `<span class="lvl" aria-hidden="true">${[1, 2, 3].map(k => `<i class="${k <= ' EFL'.indexOf(l) ? 'f' : ''}"></i>`).join('')}</span>${LV[l]}`;
+const nU = n => `${n} ${n === 1 ? 'Übung' : 'Übungen'}`;
 const mmss = ms => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const ICON = {
   star: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>',
@@ -37,9 +38,11 @@ function openSheet(title, html, onClick) {
   $('sheet-body').innerHTML = html;
   sheetHandler = onClick;
   $('sheet').hidden = false;
+  document.documentElement.classList.add('locked');
+  $('sheet').firstElementChild.scrollTop = 0;
   $('sheet').firstElementChild.focus({ preventScroll: true });
 }
-function closeSheet() { $('sheet').hidden = true; sheetHandler = null; }
+function closeSheet() { $('sheet').hidden = true; sheetHandler = null; document.documentElement.classList.remove('locked'); }
 $('sheet').addEventListener('click', e => {
   if (e.target === $('sheet')) return closeSheet();
   if (sheetHandler) sheetHandler(e);
@@ -73,13 +76,19 @@ const drillRows = rows => rows.map(d => `
 const keepScroll = key => { requestAnimationFrame(() => scrollTo(0, scrollMem[key] || 0)); return () => { scrollMem[key] = scrollY; }; };
 let searchQ = '';
 
-function categoriesView() {
+const searchHits = q => D.filter(d => (d.n + ' ' + d.d + ' ' + CAT[d.c] + ' ' + d.s.map(x => x[1]).join(' ') + ' ' + [...d.t].map(t => TG[t]).join(' ')).toLowerCase().includes(q));
+function catTiles(base) {
   const favs = D.filter(d => store.favs.includes(d.id));
   const tile = (key, name, info, count, levels, sample) => `
-    <a class="tile" href="#kategorie/${key}">
-      <div><h2>${name}</h2><p>${info}</p><div class="meta"><b class="cnt">${count} Übungen</b>${levels ? `<span>${levels}</span>` : ''}</div></div>
+    <a class="tile" href="${base}${key}">
+      <div><h2>${name}</h2><p>${info}</p><div class="meta"><b class="cnt">${nU(count)}</b>${levels ? `<span>${levels}</span>` : ''}</div></div>
       ${sample ? previewHTML(sample) : `<span class="tstar">${ICON.star}</span>`}
     </a>`;
+  return `<div class="tiles">${(favs.length ? tile('fav', 'Favoriten', 'Deine markierten Übungen', favs.length, '', null) : '')
+    + Object.entries(CAT).map(([k, v]) => { const ds = D.filter(d => d.c === k); return tile(k, v, CAT_INFO[k][0], ds.length, levelSpan(ds), byId(CAT_INFO[k][1])); }).join('')}</div>`;
+}
+
+function categoriesView() {
   view.innerHTML = `
     <div class="top"><h1>Übungen</h1><span class="note">${D.length} Übungen</span></div>
     <input class="search" id="q" type="search" placeholder="Alle Übungen durchsuchen" aria-label="Alle Übungen durchsuchen" value="${esc(searchQ)}">
@@ -87,12 +96,11 @@ function categoriesView() {
   const draw = () => {
     const q = searchQ.trim().toLowerCase();
     if (q) {
-      const rows = D.filter(d => (d.n + ' ' + d.d + ' ' + CAT[d.c] + ' ' + d.s.map(x => x[1]).join(' ') + ' ' + [...d.t].map(t => TG[t]).join(' ')).toLowerCase().includes(q));
+      const rows = searchHits(q);
       $('cats').innerHTML = `<p class="note">${rows.length} Treffer</p><div class="list">${rows.length ? drillRows(rows) : '<div class="empty">Keine Übung gefunden.</div>'}</div>`;
       return;
     }
-    $('cats').innerHTML = `<div class="tiles">${(favs.length ? tile('fav', 'Favoriten', 'Deine markierten Übungen', favs.length, '', null) : '')
-      + Object.entries(CAT).map(([k, v]) => { const ds = D.filter(d => d.c === k); return tile(k, v, CAT_INFO[k][0], ds.length, levelSpan(ds), byId(CAT_INFO[k][1])); }).join('')}</div>`;
+    $('cats').innerHTML = catTiles('#kategorie/');
   };
   draw();
   $('q').addEventListener('input', e => { searchQ = e.target.value; draw(); });
@@ -106,7 +114,7 @@ function categoryView(key) {
   view.innerHTML = `
     <div class="top"><a class="back" href="#uebungen">Kategorien</a></div>
     <h1>${isFav ? 'Favoriten' : CAT[key]}</h1>
-    <p class="note">${isFav ? 'Deine markierten Übungen' : CAT_INFO[key][0]} · ${rows.length} Übungen</p>
+    <p class="note">${isFav ? 'Deine markierten Übungen' : CAT_INFO[key][0]} · ${nU(rows.length)}</p>
     <div class="list">${rows.length ? drillRows(rows) : '<div class="empty">Noch keine Favoriten. Tippe in einer Übung auf den Stern.</div>'}</div>`;
   return keepScroll('cat-' + key);
 }
@@ -133,7 +141,7 @@ function drillView(id) {
   });
   $('go').addEventListener('click', () => startTraining({ name: d.n, items: [{ id }] }));
   $('add').addEventListener('click', () => {
-    openSheet('Zu welchem Plan?', store.plans.map(p => `<button class="opt" type="button" data-p="${p.id}"><span>${esc(p.name)}</span><span class="note" style="margin:0">${p.items.length} Übungen</span></button>`).join('')
+    openSheet('Zu welchem Plan?', store.plans.map(p => `<button class="opt" type="button" data-p="${p.id}"><span>${esc(p.name)}</span><span class="note" style="margin:0">${nU(p.items.length)}</span></button>`).join('')
       + `<button class="opt" type="button" data-p="new" style="color:var(--a)">Neuer Plan mit dieser Übung</button>`, e => {
       const b = e.target.closest('[data-p]'); if (!b) return;
       if (b.dataset.p === 'new') { const p = newPlan(d.n, [id]); closeSheet(); location.hash = '#plan/' + p.id; return; }
@@ -157,7 +165,7 @@ function plansView() {
       <div class="btns"><button class="btn" id="gen" type="button">Plan vorschlagen</button><button class="btn ghost" id="blank" type="button">Leerer Plan</button></div>
     </div>
     <h2>Meine Pläne</h2>
-    <div class="list">${store.plans.length ? store.plans.map(p => `<a class="row" style="grid-template-columns:minmax(0,1fr) auto;padding:14px" href="#plan/${p.id}"><div><h3>${esc(p.name)}</h3><div class="meta">${p.items.length} Übungen</div></div><span class="min">${planMinutes(p)}′</span></a>`).join('') : '<div class="empty">Noch keine Pläne. Lass dir oben einen vorschlagen oder füge Übungen aus dem Katalog hinzu.</div>'}</div>
+    <div class="list">${store.plans.length ? store.plans.map(p => `<a class="row" style="grid-template-columns:minmax(0,1fr) auto;padding:14px" href="#plan/${p.id}"><div><h3>${esc(p.name)}</h3><div class="meta">${nU(p.items.length)}</div></div><span class="min">${planMinutes(p)}′</span></a>`).join('') : '<div class="empty">Noch keine Pläne. Lass dir oben einen vorschlagen oder füge Übungen aus dem Katalog hinzu.</div>'}</div>
     <h2>Verlauf</h2>
     <div class="card hist">${histRows ? `<ul>${histRows}</ul>` : '<p class="note" style="margin:0">Noch kein Training abgeschlossen.</p>'}</div>`;
   $('goals').addEventListener('click', e => {
@@ -195,7 +203,7 @@ function planView(pid) {
     <button class="btn ghost wide" id="addx" type="button" style="margin-top:12px">Übung hinzufügen</button>
     <button class="btn danger wide" id="del" type="button" style="margin-top:28px">Plan löschen</button>`;
   const draw = () => {
-    $('sum').innerHTML = `<div class="big">${planMinutes(plan)} min</div><div class="meta">${plan.items.length} Übungen · geschätzt inklusive Pausen</div>`;
+    $('sum').innerHTML = `<div class="big">${planMinutes(plan)} min</div><div class="meta">${nU(plan.items.length)} · geschätzt inklusive Pausen</div>`;
     $('start').disabled = !plan.items.length;
     $('items').innerHTML = plan.items.length ? plan.items.map((it, i) => {
       const d = byId(it.id); if (!d) return '';
@@ -224,15 +232,7 @@ function planView(pid) {
     save(); draw();
   });
   $('start').addEventListener('click', () => startTraining({ pid: plan.id, name: plan.name, items: plan.items.map(it => ({ ...it })) }));
-  $('addx').addEventListener('click', () => {
-    const rows = q => D.filter(d => !q || (d.n + ' ' + CAT[d.c]).toLowerCase().includes(q.toLowerCase()))
-      .map(d => `<button class="opt" type="button" data-add="${d.id}"><span>${esc(d.n)}<br><span class="note" style="margin:0">${CAT[d.c]}</span></span><span class="min">${estimate(d)}′</span></button>`).join('');
-    openSheet('Übung hinzufügen', `<input class="search" id="addq" type="search" placeholder="Suchen" aria-label="Übung suchen"><div id="addl">${rows('')}</div>`, e => {
-      const b = e.target.closest('[data-add]'); if (!b) return;
-      plan.items.push({ id: b.dataset.add }); save(); draw(); toast(`${byId(b.dataset.add).n} hinzugefügt`);
-    });
-    $('addq').addEventListener('input', e => { $('addl').innerHTML = rows(e.target.value); });
-  });
+  $('addx').addEventListener('click', () => { location.hash = `#add/${plan.id}`; });
   $('del').addEventListener('click', () => {
     openSheet(`„${plan.name}“ löschen?`, `<button class="opt" type="button" data-c="yes" style="color:var(--b)">Ja, Plan löschen</button><button class="opt" type="button" data-c="no">Abbrechen</button>`, e => {
       const b = e.target.closest('[data-c]'); if (!b) return;
@@ -241,6 +241,58 @@ function planView(pid) {
     });
   });
   scrollTo(0, 0);
+}
+
+// ---------- Übungen zu einem Plan hinzufügen: Kategorien → Übungen mit Animation ----------
+let addQ = '';
+function addView(pid, key) {
+  const plan = getPlan(pid);
+  if (!plan) { view.innerHTML = `<div class="top"><a class="back" href="#plaene">Pläne</a></div><div class="empty">Diesen Plan gibt es nicht mehr.</div>`; return; }
+  const isFav = key === 'fav';
+  if (key && !isFav && !CAT[key]) { location.hash = `#add/${pid}`; return; }
+  const count = id => plan.items.filter(it => it.id === id).length;
+  const card = d => {
+    const n = count(d.id);
+    return `<article class="pick">
+      <div class="titlerow"><h3>${esc(d.n)}</h3><span class="min">${estimate(d)}′</span></div>
+      <div class="meta">${lvl(d.l)}<span class="cat">${CAT[d.c]}</span><span>${doseLabel(parseDose(d))}</span></div>
+      ${d.ill ? `<div class="ill">${illHTML(d)}</div>` : `<div class="panels" data-anim data-id="${d.id}" style="--c:${panelCols(d)}">${panelsHTML(d)}</div>`}
+      <p class="pdesc">${esc(d.d)}</p>
+      <button class="btn ${n ? 'ghost' : 'mint'} wide" type="button" data-add="${d.id}">${n ? `Noch einmal hinzufügen · ${n}× im Plan` : 'Hinzufügen'}</button>
+    </article>`;
+  };
+  const bar = () => `<span><b>${nU(plan.items.length)}</b> · ${planMinutes(plan)} min</span><a class="btn mint" href="#plan/${pid}">Fertig</a>`;
+  view.innerHTML = `
+    <div class="top"><a class="back" href="${key ? `#add/${pid}` : `#plan/${pid}`}">${key ? 'Kategorien' : 'Plan'}</a></div>
+    <h1>${key ? (isFav ? 'Favoriten' : CAT[key]) : 'Übung hinzufügen'}</h1>
+    <p class="note">zu „${esc(plan.name)}“</p>
+    ${key ? '' : `<input class="search" id="aq" type="search" placeholder="Alle Übungen durchsuchen" aria-label="Alle Übungen durchsuchen" value="${esc(addQ)}">`}
+    <div id="picks"></div>
+    <div class="pickbar" id="pickbar">${bar()}</div>`;
+  const draw = () => {
+    unmountDiagrams($('picks'));
+    const q = addQ.trim().toLowerCase();
+    if (key) {
+      const rows = D.filter(d => (isFav ? store.favs.includes(d.id) : d.c === key));
+      $('picks').innerHTML = rows.length ? rows.map(card).join('') : '<div class="empty">Noch keine Favoriten.</div>';
+    } else if (q) {
+      const rows = searchHits(q);
+      $('picks').innerHTML = `<p class="note">${rows.length} Treffer</p>` + (rows.length ? rows.map(card).join('') : '<div class="empty">Keine Übung gefunden.</div>');
+    } else $('picks').innerHTML = catTiles(`#add/${pid}/`);
+    mountDiagrams($('picks'), byId);
+  };
+  draw();
+  if (!key) $('aq').addEventListener('input', e => { addQ = e.target.value; draw(); });
+  $('picks').addEventListener('click', e => {
+    const b = e.target.closest('[data-add]'); if (!b) return;
+    const id = b.dataset.add;
+    plan.items.push({ id }); save();
+    const n = count(id);
+    b.className = 'btn ghost wide'; b.textContent = `Noch einmal hinzufügen · ${n}× im Plan`;
+    $('pickbar').innerHTML = bar();
+    toast(`${byId(id).n} hinzugefügt`);
+  });
+  return keepScroll(`add-${pid}-${key || ''}`);
 }
 
 // ---------- Training ----------
@@ -397,7 +449,7 @@ function summaryView(ses) {
   const mins = Math.max(1, Math.round(ses.workedMs / 60000));
   view.innerHTML = `
     <div class="top"><h1>Geschafft!</h1></div>
-    <div class="card summary"><div class="done-big">${mins} min</div><p class="note">aktive Trainingszeit</p><p class="sname">${esc(ses.name)}</p><p class="note">${ses.di + 1} von ${ses.items.length} Übungen</p></div>
+    <div class="card summary"><div class="done-big">${mins} min</div><p class="note">aktive Trainingszeit</p><p class="sname">${esc(ses.name)}</p><p class="note">${ses.di + 1} von ${nU(ses.items.length)}</p></div>
     <div class="btns"><button class="btn mint" id="fin" type="button">Fertig</button>${ses.pid && getPlan(ses.pid) ? `<button class="btn ghost" id="again" type="button">Plan nochmal</button>` : ''}</div>`;
   $('fin').addEventListener('click', () => { store.session = null; save(); location.hash = '#plaene'; });
   const ag = $('again');
@@ -407,16 +459,16 @@ function summaryView(ses) {
 // ---------- Router ----------
 let leave = null;
 function route() {
-  const [key, arg] = (location.hash.slice(1) || 'uebungen').split('/');
+  const [key, arg, arg2] = (location.hash.slice(1) || 'uebungen').split('/');
   if (leave) { leave(); leave = null; }
   closeSheet();
   unmountDiagrams(view);
-  const tab = { uebung: 'uebungen', kategorie: 'uebungen', plan: 'plaene' }[key] || key;
+  const tab = { uebung: 'uebungen', kategorie: 'uebungen', plan: 'plaene', add: 'plaene' }[key] || key;
   document.querySelectorAll('nav.tabs a').forEach(a => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   document.querySelector('[data-tab="training"] span').classList.toggle('dot', !!(store.session && !store.session.finished));
-  const r = key === 'uebung' ? drillView(arg) : key === 'kategorie' ? categoryView(arg) : key === 'plaene' ? plansView() : key === 'plan' ? planView(arg) : key === 'training' ? trainingView() : categoriesView();
+  const r = key === 'uebung' ? drillView(arg) : key === 'kategorie' ? categoryView(arg) : key === 'plaene' ? plansView() : key === 'plan' ? planView(arg) : key === 'add' ? addView(arg, arg2) : key === 'training' ? trainingView() : categoriesView();
   if (typeof r === 'function') leave = r;
   mountDiagrams(view, byId);
 }
