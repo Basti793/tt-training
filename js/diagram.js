@@ -2,7 +2,7 @@
 // und die Animation: Linie zeichnet sich mit dem Ball, Nummern erscheinen mit ihrem Schlag.
 
 const X = { A: { fh: 118, mid: 75, bh: 32, out: 158 }, B: { fh: 32, mid: 75, bh: 118, out: 158 } };
-const Y = { A: { k: 162, h: 200, l: 240, e: 262, o: 277 }, B: { k: 108, h: 70, l: 30, e: 8, o: -7 } };
+const Y = { A: { k: 162, h: 200, l: 240, e: 262, o: 294 }, B: { k: 108, h: 70, l: 30, e: 8, o: -7 } };
 export const COL = { A: '#4fe3c1', B: '#ff8a65' };
 const R = 11;
 const r1 = v => Math.round(v * 10) / 10;
@@ -14,15 +14,30 @@ export const P = s => {
   return { p: m[1], x: X[m[1]][m[2]], y: Y[m[1]][m[3] || 'l'] };
 };
 
-const cache = new Map();
-export function strokes(dr) {
-  if (cache.has(dr.id)) return cache.get(dr.id);
+// Schlagseite für Rechtshänder: '' = unbestimmt (Aufschlag, Ball rollen …), 'VR' = VH oder RH
+function handOf(dr, s, d) {
+  const m = /^(VH|RH)\b(?! oder)/.exec(s.txt);
+  if (m) return m[1];
+  if (dr.c === 'ki' || s.a.y === Y.A.e) return '';
+  if (s.a.x === X.A.mid) return d || /oder (VH|RH)/.test(s.txt) ? 'VR' : 'VH';
+  return s.a.x > X.A.mid ? 'VH' : 'RH';
+}
+// Standposition: VH-Ball rechts neben dem Körper, RH-Ball links davor
+const STAND = { VH: -16, RH: 13, VR: -8, '': 0 };
+const FY = 288;
+
+// Geometrie einer Übung. pick[i] wählt bei unregelmäßigen Schlägen das Ziel (0 = das erste)
+export function layout(dr, pick = []) {
   let prev = P(dr.st), n = 0;
-  const out = dr.s.map(([to, txt, f = {}]) => {
-    const a = f.f ? P(f.f) : prev, b = P(to);
+  const out = dr.s.map(([to, txt, f = {}], i) => {
+    const a = f.f ? P(f.f) : prev, opts = [to, ...(f.alt || [])];
+    let z = opts[pick[i] || 0];
+    if (f.dep) z = to.replace(/-k$/, '') + (prev.y === Y.A.k ? '-k' : ''); // Antwort so kurz oder lang wie der Ball davor
+    const b = P(z);
     prev = b;
-    return { a, b, txt, p: f.m ? 'A' : a.p, m: !!f.m, d: !!f.d, alt: (f.alt || []).map(P) };
+    return { a, b, txt, p: f.m ? 'A' : a.p, m: !!f.m, d: !!f.d, alt: opts.length > 1 ? opts.map(P) : [] };
   });
+  if (!out.length) return out; // Übung mit Zeichnung statt Tisch
   out.forEach(s => { if (!s.m) s.num = ++n; });
   let pan = 0, cnt = 0;
   out.forEach((s, i) => {
@@ -38,9 +53,20 @@ export function strokes(dr) {
     s.s0 = { x: s.a.x + ox + ux * g0, y: s.a.y + oy + uy * g0 };
     s.s1 = { x: s.b.x + ox - ux * g1, y: s.b.y + oy - uy * g1 };
   });
-  cache.set(dr.id, out);
+  // Laufweg: von der Position beim letzten eigenen Schlag zu diesem
+  const mine = out.filter(s => s.p === 'A' && !s.m);
+  mine.forEach(s => { s.hand = handOf(dr, s, s.d); s.x1 = s.a.x + STAND[s.hand]; });
+  const loops = out[0].p === 'B' && !out.at(-1).d && !out.some(s => /aufschlag/i.test(s.txt));
+  mine.forEach((s, k) => { s.x0 = k ? mine[k - 1].x1 : loops ? mine.at(-1).x1 : s.x1; });
   return out;
 }
+
+const cache = new Map();
+export function strokes(dr) {
+  if (!cache.has(dr.id)) cache.set(dr.id, layout(dr));
+  return cache.get(dr.id);
+}
+const random = dr => dr.s.some(s => s[2] && s[2].alt);
 
 export const strokeCount = dr => strokes(dr).filter(s => !s.m).length;
 
@@ -52,9 +78,21 @@ function badge(s) {
   return `<g class="nm" data-n="${s.i}"><circle cx="${s.a.x}" cy="${s.a.y}" r="${R}" fill="${COL[s.p]}" stroke="#0a1631" stroke-width="2.5"/><text x="${s.a.x}" y="${s.a.y + 5}" text-anchor="middle" font-size="14.5" font-weight="700" fill="#081a33" font-family="Barlow,sans-serif">${s.num}</text></g>`;
 }
 
+// Du von oben: Körper mit Schläger auf der Schlagseite
+function player(hand) {
+  const rh = hand === 'RH', r = rh ? -13 : 15;
+  return `<line x1="${rh ? -4 : 5}" y1="-3" x2="${r}" y2="-8" stroke="#d9b382" stroke-width="3.5" stroke-linecap="round"/><ellipse cx="${r}" cy="-10" rx="5" ry="6" fill="#e0574b" stroke="#0a1631" stroke-width="1"/><circle r="8" fill="${COL.A}" stroke="#0a1631" stroke-width="1.5"/>`;
+}
+function figure(s) {
+  const right = s.x1 < 75, tx = right ? (s.hand === 'RH' ? 12 : 24) : (s.hand === 'RH' ? -22 : -12);
+  const tag = s.hand ? `<text x="${tx}" y="7" text-anchor="${right ? 'start' : 'end'}" font-size="18" font-weight="700" fill="#eef3ff" font-family="Barlow Condensed,Barlow,sans-serif">${s.hand === 'VR' ? 'VH/RH' : s.hand}</text>` : '';
+  const way = Math.abs(s.x1 - s.x0) > 12 ? `<line class="way" x1="${s.x0}" y1="304" x2="${s.x1}" y2="304" stroke="${COL.A}" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#arA)"/>` : '';
+  return `<g class="me" data-f="${s.i}">${way}<g class="body" transform="translate(${s.x1} ${FY})">${player(s.hand)}${tag}</g></g>`;
+}
+
 // HTML der Platten. opts.first: nur die erste Platte (Vorschau in Listen), opts.labels: Schlagnamen anzeigen
 export function panelsHTML(dr, opts = {}) {
-  const S = strokes(dr).map((s, i) => ({ ...s, i }));
+  const S = (opts.S || strokes(dr)).map((s, i) => ({ ...s, i }));
   const np = opts.first ? 1 : S[S.length - 1].pan + 1;
   let html = '';
   for (let p = 0; p < np; p++) {
@@ -66,13 +104,16 @@ export function panelsHTML(dr, opts = {}) {
       const alt = s.alt.map(z => `<line x1="${s.a.x}" y1="${s.a.y}" x2="${z.x}" y2="${z.y}" stroke="${col}" stroke-width="2.2" stroke-dasharray="5 5" opacity=".7"/>`).join('');
       return `<g class="st" data-i="${s.i}">${alt}<line class="ln" x1="${r1(s.s0.x)}" y1="${r1(s.s0.y)}" x2="${r1(s.s1.x)}" y2="${r1(s.s1.y)}" stroke="${col}" stroke-width="3" stroke-linecap="round"${dash}${mk}/></g>`;
     }).join('');
-    const svg = `<svg viewBox="-12 -12 174 294" role="img" aria-label="${esc(dr.n)}, Schlagwechsel ${p + 1}">${dr.nonet ? TBL_NONET : TBL}${cones}${lines}${ss.map(badge).join('')}<circle class="ball" r="5" fill="#fff" stroke="#081a33" stroke-width="1.2" style="display:none"/></svg>`;
+    const walk = ss.some(s => s.m);
+    const me = opts.first ? '' : ss.filter(s => s.hand !== undefined).map(figure).join('');
+    const mover = walk ? `<g class="ball" style="display:none">${player('VH')}</g>` : '<g class="ball" style="display:none"><circle r="5" fill="#fff" stroke="#081a33" stroke-width="1.2"/></g>';
+    const svg = `<svg viewBox="-12 -12 174 ${opts.first ? 294 : 324}" role="img" aria-label="${esc(dr.n)}, Schlagwechsel ${p + 1}">${dr.nonet ? TBL_NONET : TBL}${cones}${lines}${ss.map(badge).join('')}${me}${mover}</svg>`;
     html += opts.labels === false ? `<figure class="pn">${svg}</figure>` : `<figure class="pn"><figcaption class="t"><span>${esc(tops.join(' / '))}</span></figcaption>${svg}<figcaption class="u"><span>${esc(bots.join(' / '))}</span></figcaption></figure>`;
   }
   return html;
 }
 
-export const panelCols = dr => (strokes(dr).length && strokes(dr).at(-1).pan === 3 ? 4 : 3);
+export const panelCols = dr => { const n = strokes(dr).at(-1).pan + 1; return n > 4 ? 3 : n; };
 
 // ---------- Zeichnungen für Übungen abseits des Tisches (Kinder & Einsteiger) ----------
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -125,28 +166,52 @@ export const previewHTML = dr => (dr.ill ? illHTML(dr) : panelsHTML(dr, { first:
 // ---------- Animation ----------
 const T = 1.25, F = 0.95, END = 1.8;
 export class Dia {
-  constructor(root, dr) {
-    this.root = root; this.S = strokes(dr); this.t = 0; this.cur = -2;
-    this.gs = this.S.map((s, i) => root.querySelector(`.st[data-i="${i}"]`));
-    this.ns = this.S.map((s, i) => root.querySelector(`[data-n="${i}"]`));
+  constructor(root, dr) { this.root = root; this.dr = dr; this.pick = []; this.t = 0; this.load(strokes(dr)); }
+  load(S) {
+    const q = s => this.root.querySelector(s);
+    this.S = S; this.cur = -2;
+    this.gs = S.map((s, i) => q(`.st[data-i="${i}"]`));
+    this.ns = S.map((s, i) => q(`[data-n="${i}"]`));
+    this.me = S.map((s, i) => q(`[data-f="${i}"]`));
     this.ln = this.gs.map(g => g.querySelector('.ln'));
-    this.balls = [...root.querySelectorAll('.ball')];
+    this.balls = [...this.root.querySelectorAll('.ball')];
+  }
+  // unregelmäßige Bälle: in jeder Runde andere Ziele, nie zweimal dieselbe Runde nacheinander
+  shuffle() {
+    if (!random(this.dr)) return;
+    const old = this.pick.join();
+    do this.pick = this.dr.s.map(s => (s[2] && s[2].alt ? Math.floor(Math.random() * (s[2].alt.length + 1)) : 0));
+    while (this.pick.join() === (old || this.dr.s.map(() => 0).join()));
+    const S = layout(this.dr, this.pick);
+    this.root.innerHTML = panelsHTML(this.dr, { S });
+    this.load(S);
   }
   total() { return this.S.length * T + END; }
-  tick(dt) { this.t = (this.t + dt) % this.total(); this.render(); }
+  tick(dt) {
+    this.t += dt;
+    if (this.t >= this.total()) { this.t = 0; this.shuffle(); }
+    this.render();
+  }
   render() {
     const n = this.S.length, i = Math.min(n, Math.floor(this.t / T));
     if (i !== this.cur) {
       this.cur = i;
       this.ns.forEach((g, k) => g.classList.toggle('hid', k > i));
       this.gs.forEach((g, k) => { g.classList.toggle('fut', k > i); const s = this.S[k]; this.ln[k].setAttribute('x2', r1(s.s1.x)); this.ln[k].setAttribute('y2', r1(s.s1.y)); });
-      this.balls.forEach(b => (b.style.display = 'none'));
+      if (i < n || !this.S[n - 1].m) this.balls.forEach(b => (b.style.display = 'none'));
     }
+    // Du läufst schon los, während der Ball noch zu dir unterwegs ist
+    this.me.forEach((g, k) => {
+      if (!g) return;
+      const s = this.S[k], q = k ? (this.t - (k - 1) * T) / F : 1, e = Math.max(0, Math.min(1, q));
+      g.classList.toggle('fut', q < 0);
+      g.querySelector('.body').setAttribute('transform', `translate(${r1(s.x0 + (s.x1 - s.x0) * e * e * (3 - 2 * e))} ${FY})`);
+    });
     if (i >= n) return;
     const s = this.S[i], p = Math.min(1, (this.t - i * T) / F), ball = this.balls[s.pan];
     const x = s.s0.x + (s.s1.x - s.s0.x) * p, y = s.s0.y + (s.s1.y - s.s0.y) * p;
     this.ln[i].setAttribute('x2', r1(x)); this.ln[i].setAttribute('y2', r1(y));
-    if (p < 1) { ball.style.display = ''; ball.setAttribute('cx', r1(x)); ball.setAttribute('cy', r1(y)); ball.setAttribute('r', r1(5 + Math.sin(Math.PI * p) * (s.m ? 0 : 2.2))); }
+    if (p < 1 || s.m) { ball.style.display = ''; ball.setAttribute('transform', `translate(${r1(x)} ${r1(y)}) scale(${s.m ? 1 : r1(1 + Math.sin(Math.PI * p) * 0.44)})`); }
     else ball.style.display = 'none';
   }
   reset() { this.t = 0; this.cur = -2; this.render(); }

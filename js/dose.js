@@ -1,9 +1,11 @@
 // Macht aus dem Dosierungstext einer Übung einen Ablauf für den Trainings-Timer.
 // mode 'time':  sets × work Sekunden, dazwischen rest Sekunden Pause
 // mode 'count': sets Serien à reps (unit), weiter per Tippen, optional Pause
+// swap: danach Rollen tauschen und dasselbe noch einmal (Übung mit swap:1, je Eintrag abschaltbar)
 // mode 'free':  ein Block von min Minuten (Spielformen, Ziele ohne feste Zeit)
 
 const DEFAULT_REST = 30;
+export const SWAP_TIME = 30;
 
 export function parseDose(drill) {
   const t = drill.dose.replace(/\u00a0/g, ' ');
@@ -36,6 +38,7 @@ export function parseDose(drill) {
 // Ablauf mit vom Nutzer gewählter Satzzahl bzw. Minutenzahl
 export function itemDose(drill, item = {}) {
   const d = parseDose(drill);
+  d.swap = !!drill.swap && d.mode !== 'free' && item.swap !== false;
   if (d.mode === 'free') return { ...d, min: item.min ?? d.min };
   return { ...d, sets: item.sets ?? d.sets };
 }
@@ -44,14 +47,19 @@ export function itemDose(drill, item = {}) {
 export function estimate(drill, item = {}) {
   const d = itemDose(drill, item);
   if (d.mode === 'free') return d.min;
-  if (d.mode === 'time') return Math.ceil((d.sets * d.work + (d.sets - 1) * d.rest) / 60) + 1;
+  if (d.mode === 'time') {
+    const block = d.sets * d.work + (d.sets - 1) * d.rest;
+    return Math.ceil((d.swap ? 2 * block + SWAP_TIME : block) / 60) + 1;
+  }
   const base = parseDose(drill).sets;
-  return Math.max(1, Math.round(drill.dur * d.sets / base));
+  return Math.max(1, Math.round(drill.dur * d.sets / base * (d.swap ? 2 : 1)));
 }
 
 export function doseLabel(d) {
   const mmss = s => (s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min` : s >= 60 ? `${s / 60} min` : `${s} s`);
   if (d.mode === 'free') return `${d.min} min am Stück`;
-  if (d.mode === 'time') return `${d.sets} × ${d.work < 60 ? d.work + ' s' : mmss(d.work)}${d.sets > 1 ? `, ${d.rest} s Pause` : ''}`;
-  return `${d.sets} × ${d.reps} ${d.unit}${d.rest ? `, ${d.rest} s Pause` : ''}`;
+  const pause = d.rest ? `, ${d.rest < 60 ? d.rest + ' s' : mmss(d.rest)} Pause` : '';
+  const both = d.swap ? ' · beide Rollen' : '';
+  if (d.mode === 'time') return `${d.sets} × ${d.work < 60 ? d.work + ' s' : mmss(d.work)}${d.sets > 1 ? pause : ''}${both}`;
+  return `${d.unit === 'Durchgang' ? `${d.sets} Durchgänge` : `${d.sets} × ${d.reps} ${d.unit}`}${pause}${both}`;
 }
